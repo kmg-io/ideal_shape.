@@ -151,143 +151,226 @@ function computeEvaluation(dog, ideal){
 function starString(n){ return '★'.repeat(n) + '☆'.repeat(5-n); }
 
 /* ===== BALLOON DOG START ===================================================
-   犬の見た目は「バルーンドッグ」。風船のパーツ（胴・頭・口・耳・足・しっぽ）を
-   ねじってつないだ形で描く。ゲームのデータ（毛色・耳・毛の長さ・体格）は
-   これまでどおり使い、犬種の違いは「パーツの比率」だけで表す。
-   ※ 見た目だけの変更。評価・繁殖・収益などのロジックには触れていない。
+   犬の見た目は「バルーンドッグ」。参考画像と同じく、風船の「筒」をねじってつないだ形で描く。
+     鼻先（マズル）・首・胴・足（手前と奥の二重）・しっぽ（先に結び目）・耳・頭
+   すべての部品に太い濃紺の輪郭線を引き、重ねて描く（＝風船が重なって見える）。
+   犬種の違いは、構造は変えずに「長さ・太さ・傾き・耳や頭の大きさ」の数値だけで表す。
+   ※ 見た目だけ。評価・繁殖・収益などのロジックには触れていない。
 ============================================================================ */
-const BALLOON_BASE = {bodyRx:40, bodyRy:17, legH:28, legW:9, headRx:19, headRy:16, muzzle:14, earScale:1, tail:'up', tailLen:1};
+const BALLOON_INK = '#1F2A6E';   // 輪郭線の色（参考画像の濃紺）
+const BALLOON_FIT = 1.0;         // 全体の拡大率（比率には影響しない）
 
-/* 犬種ごとの比率（どれも同じ大きさを基準にした比率。全体の大小は dog.size が担当）
-   bodyRx/bodyRy:胴の長さ/太さ  legH/legW:足の長さ/太さ  headRx/headRy:頭  muzzle:口の長さ
-   earScale:耳の大きさ  tail:'up'（立つ）|'curl'（くるん）  tailLen:しっぽの長さ        */
+/* 形の数値（右向きの犬、箱の大きさ 220×190 の中での単位）
+   bodyLen/bodyR:胴の長さ・太さ  legLen/legR/legSplay:足の長さ・太さ・開き
+   neckLen/neckR/neckAng:首の長さ・太さ・前への傾き(度)
+   headRx/headRy:頭の横・縦  muzzleLen/muzzleR/muzzleDrop:鼻先の長さ・太さ・下がり(度)
+   earLen/earR:耳の長さ・太さ  tailLen/tailR/tailAng/tailCurl:しっぽ  lean:前上がり(重心)
+   curve:輪郭のふくらみ（ほんの少しの抑揚）                                            */
+const BALLOON_BASE = {bodyLen:62, bodyR:11, legLen:30, legR:8, legSplay:2, neckLen:26, neckR:8, neckAng:28,
+  headRx:12, headRy:17, muzzleLen:22, muzzleR:7.5, muzzleDrop:10, earLen:22, earR:7,
+  tailLen:22, tailR:5, tailAng:36, tailCurl:0, lean:0, curve:0.10};
+const S = o => Object.assign({}, BALLOON_BASE, o);
+// 参考画像のぽってりした量感に寄せるための太さの補正（描くときにだけ掛ける）
+const BALLOON_CHUNK = {bodyR:1.32, legR:1.38, neckR:1.28, headRx:1.16, headRy:1.12, muzzleR:1.32, earR:1.18, tailR:1.2};
+
 const BREED_SHAPES = {
-  'トイプードル':   {bodyRx:36, bodyRy:15, legH:30, legW:8,  headRx:18, headRy:15, muzzle:15, earScale:1.25, tail:'up',   tailLen:1},
-  'チワワ':         {bodyRx:30, bodyRy:13, legH:24, legW:7,  headRx:25, headRy:22, muzzle:11, earScale:1.4,  tail:'up',   tailLen:0.9},
-  '柴犬':           {bodyRx:38, bodyRy:17, legH:28, legW:9,  headRx:19, headRy:16, muzzle:13, earScale:0.85, tail:'curl', tailLen:1},
-  'ダックスフンド': {bodyRx:58, bodyRy:14, legH:13, legW:9,  headRx:17, headRy:14, muzzle:17, earScale:1.1,  tail:'up',   tailLen:1},
-  'ビーグル':       {bodyRx:42, bodyRy:17, legH:28, legW:9,  headRx:19, headRy:16, muzzle:15, earScale:1.2,  tail:'up',   tailLen:1},
-  'ポメラニアン':   {bodyRx:32, bodyRy:16, legH:21, legW:8,  headRx:22, headRy:19, muzzle:9,  earScale:0.7,  tail:'curl', tailLen:1.2},
-  'ラブラドール':   {bodyRx:46, bodyRy:20, legH:34, legW:11, headRx:21, headRy:17, muzzle:18, earScale:1.0,  tail:'up',   tailLen:1.3},
+  'トイプードル':   S({bodyLen:46, bodyR:12, legLen:28, legR:9,  neckLen:26, neckR:9,  neckAng:30, headRx:15, headRy:16, muzzleLen:22, muzzleR:8.5, muzzleDrop:8,  earLen:26, earR:9,   tailLen:16, tailR:5.5, tailAng:30}),
+  'チワワ':         S({bodyLen:34, bodyR:9,  legLen:24, legR:6.5,neckLen:20, neckR:7,  neckAng:24, headRx:18, headRy:20, muzzleLen:15, muzzleR:6.5, muzzleDrop:14, earLen:26, earR:7.5, tailLen:20, tailR:4,   tailAng:50, lean:2}),
+  '柴犬':           S({bodyLen:56, bodyR:11, legLen:30, legR:9,  neckLen:24, neckR:9,  neckAng:26, headRx:13, headRy:16, muzzleLen:20, muzzleR:7.5, muzzleDrop:9,  earLen:17, earR:5.5, tailLen:20, tailR:5.5, tailAng:18, tailCurl:70}),
+  'ダックスフンド': S({bodyLen:98, bodyR:9,  legLen:11, legR:7,  neckLen:20, neckR:7.5,neckAng:42, headRx:12, headRy:13, muzzleLen:32, muzzleR:7,   muzzleDrop:10, earLen:22, earR:7,   tailLen:20, tailR:4,   tailAng:42}),
+  'ビーグル':       S({bodyLen:64, bodyR:11, legLen:32, legR:8.5,neckLen:24, neckR:8.5,neckAng:28, headRx:13, headRy:15, muzzleLen:22, muzzleR:8,   muzzleDrop:9,  earLen:27, earR:8.5, tailLen:22, tailR:5,   tailAng:24}),
+  'ポメラニアン':   S({bodyLen:34, bodyR:12, legLen:18, legR:7.5,neckLen:18, neckR:9,  neckAng:20, headRx:15, headRy:16, muzzleLen:13, muzzleR:7,   muzzleDrop:12, earLen:14, earR:5,   tailLen:18, tailR:7,   tailAng:16, tailCurl:80}),
+  'ラブラドール':   S({bodyLen:80, bodyR:12.5,legLen:38, legR:10, neckLen:28, neckR:10, neckAng:30, headRx:14, headRy:17, muzzleLen:28, muzzleR:9.5, muzzleDrop:9,  earLen:23, earR:7.5, tailLen:30, tailR:6.5, tailAng:46}),
   // ↓ まだゲームには登場しない犬種（追加するときは、犬のデータの breed にこの名前を書くだけ）
-  'コーギー':             {bodyRx:50, bodyRy:16, legH:13, legW:9,  headRx:19, headRy:16, muzzle:14, earScale:1.6, tail:'up', tailLen:0.5},
-  'フレンチブルドッグ':   {bodyRx:30, bodyRy:20, legH:20, legW:11, headRx:23, headRy:20, muzzle:8,  earScale:1.5, tail:'up', tailLen:0.5}
+  'コーギー':           S({bodyLen:80, bodyR:11, legLen:12, legR:9,  neckLen:22, neckR:9,  neckAng:30, headRx:14, headRy:16, muzzleLen:24, muzzleR:8,   muzzleDrop:9,  earLen:30, earR:8.5, tailLen:8,  tailR:4,   tailAng:30}),
+  'フレンチブルドッグ': S({bodyLen:36, bodyR:14, legLen:20, legR:10, neckLen:18, neckR:11, neckAng:22, headRx:17, headRy:17, muzzleLen:12, muzzleR:9.5, muzzleDrop:8,  earLen:30, earR:9,   tailLen:9,  tailR:4,   tailAng:30})
 };
 
-const BALLOON_FIT = 1.25;  // 枠いっぱいに見えるようにする全体の拡大率（比率には影響しない）
 function shapeOf(dog){ return dog.shape || BREED_SHAPES[dog.breed] || BALLOON_BASE; }
 
-// ミックス：両親の比率をまぜる（毎回少しだけばらつく）
+// ミックス：両親の数値をまぜる（毎回少しだけばらつく）
 function blendShape(a, b){
   const out = {};
   Object.keys(BALLOON_BASE).forEach(k=>{
-    if(typeof BALLOON_BASE[k] === 'number'){
-      const w = 0.35 + Math.random()*0.3;
-      out[k] = (a[k]*w + b[k]*(1-w)) * (0.96 + Math.random()*0.08);
-    } else {
-      out[k] = Math.random()<0.5 ? a[k] : b[k];
-    }
+    const w = 0.35 + Math.random()*0.3;
+    out[k] = (a[k]*w + b[k]*(1-w)) * (0.96 + Math.random()*0.08);
   });
   return out;
 }
 
-function balloonDogSVG(dog){
-  const p = shapeOf(dog);
+// 風船らしい色に（色相は変えず、彩度だけ少し上げる）。評価に使う色そのものは変えない。
+function popColor(hex){
+  const [r,g,b] = hexToRgb(hex).map(v=>v/255);
+  const mx = Math.max(r,g,b), mn = Math.min(r,g,b), l = (mx+mn)/2, d = mx-mn;
+  let h = 0, s = 0;
+  if(d){
+    s = d / (1 - Math.abs(2*l-1));
+    h = mx===r ? ((g-b)/d + (g<b?6:0)) : mx===g ? ((b-r)/d + 2) : ((r-g)/d + 4);
+    h *= 60;
+  }
+  s = Math.min(1, s*1.22 + 0.04);
+  const c = (1-Math.abs(2*l-1))*s, x = c*(1-Math.abs((h/60)%2-1)), m = l-c/2;
+  const [R,G,B] = h<60?[c,x,0]: h<120?[x,c,0]: h<180?[0,c,x]: h<240?[0,x,c]: h<300?[x,0,c]:[c,0,x];
+  return rgbToHex([(R+m)*255,(G+m)*255,(B+m)*255]);
+}
+function mixHex(a, b, t){ return rgbToHex(mix(hexToRgb(a), hexToRgb(b), t)); }
+
+/* 部品ごとのSVGを返す（アニメーションで部品ごとに動かせるように、1つずつ名前を付ける）。
+   戻り値：{parts:[{n:'head', cx, cy, svg}], dx, w, h}  ※座標は「高さ172の地面」基準、横は中央に補正済み */
+function balloonParts(dog, opts={}, kFixed){
+  const p = Object.assign({}, shapeOf(dog));
+  Object.keys(BALLOON_CHUNK).forEach(key=>{ p[key] *= BALLOON_CHUNK[key]; });
   const s = dog.size;
-  const color = dog.color;
-  const rgb = hexToRgb(color);
-  const edge = rgbToHex(rgb.map(c=>c*0.66));   // 風船のふち
-  const back = rgbToHex(rgb.map(c=>c*0.84));   // 奥側のパーツ（少し暗く）
-  const G = 172, cx = 98;                       // 地面の高さ／胴の中心
-  const cy = G - p.legH - p.bodyRy + 4;         // 胴の中心の高さ
+  // opts.norm：体格にかかわらず枠いっぱいに描く（カードなど小さい場所用）。まず大きさだけ測ってから描き直す。
+  if(opts.norm && kFixed===undefined){
+    const m = balloonParts(dog, {}, 1);
+    const kn = opts.dims ? Math.min(160/m.w, 112/m.h) : Math.min(190/m.w, 140/m.h);
+    return balloonParts(dog, opts, kn);
+  }
+  const k = kFixed!==undefined ? kFixed : s*BALLOON_FIT;
+  const ink = BALLOON_INK, fill = popColor(dog.color), far = mixHex(fill, ink, 0.16);
+  const sw = (2.0 + 1.3*s) / k;               // 輪郭の太さ（小さい犬でも極端に細く・太くならないように）
+  const G = 172, long = dog.furLength === 'long';
+  const st = `stroke="${ink}" stroke-width="${sw.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"`;
+  let minX=1e9, maxX=-1e9, minY=1e9;
+  const ext = (x,y,r)=>{ minX=Math.min(minX,x-r); maxX=Math.max(maxX,x+r); minY=Math.min(minY,y-r); };
+  const f = v => v.toFixed(1);
+  const rad = d => d*Math.PI/180;
 
-  // 風船ひとつぶん：本体＋つや（白いハイライト）
-  const bal = (x,y,rx,ry,rot=0,fill=color) =>
-    `<g transform="rotate(${rot.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})">`+
-    `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${fill}" stroke="${edge}" stroke-width="1.6"/>`+
-    `<ellipse cx="${(x-rx*0.32).toFixed(1)}" cy="${(y-ry*0.42).toFixed(1)}" rx="${Math.max(1.5,rx*0.28).toFixed(1)}" ry="${Math.max(1.2,ry*0.17).toFixed(1)}" fill="#fff" opacity="0.5"/></g>`;
-  // ねじり目（風船をひねった所）
-  const knot = (x,y,rot=0) =>
-    `<g transform="rotate(${rot} ${x.toFixed(1)} ${y.toFixed(1)})"><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="3.6" ry="1.7" fill="${edge}"/>`+
-    `<ellipse cx="${(x-1).toFixed(1)}" cy="${(y-0.4).toFixed(1)}" rx="1.3" ry="0.5" fill="#fff" opacity="0.4"/></g>`;
+  // 風船の筒：中心 a→b、半径 ra→rb、輪郭を少しふくらませる
+  const tube = (a, b, ra, rb, col, bulge=p.curve) => {
+    const dx=b.x-a.x, dy=b.y-a.y, L=Math.hypot(dx,dy)||1, ux=dx/L, uy=dy/L, nx=-uy, ny=ux;
+    const mx=(a.x+b.x)/2, my=(a.y+b.y)/2, ar=(ra+rb)/2, c1=ar*(1+bulge*2), c2=ar*(1+bulge*1.4);
+    ext(a.x,a.y,ra); ext(b.x,b.y,rb);
+    return `<path d="M${f(a.x+nx*ra)} ${f(a.y+ny*ra)} Q${f(mx+nx*c1)} ${f(my+ny*c1)} ${f(b.x+nx*rb)} ${f(b.y+ny*rb)} A${f(rb)} ${f(rb)} 0 0 0 ${f(b.x-nx*rb)} ${f(b.y-ny*rb)} Q${f(mx-nx*c2)} ${f(my-ny*c2)} ${f(a.x-nx*ra)} ${f(a.y-ny*ra)} A${f(ra)} ${f(ra)} 0 0 0 ${f(a.x+nx*ra)} ${f(a.y+ny*ra)}Z" fill="${col}" ${st}/>`;
+  };
+  const oval = (x,y,rx,ry,rot,col) => { ext(x,y,Math.max(rx,ry)*0.9);
+    return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(ry)}" transform="rotate(${f(rot)} ${f(x)} ${f(y)})" fill="${col}" ${st}/>`; };
+  const gloss = (x,y,len,rot=0) => `<path d="M${f(x)} ${f(y)} l${f(len)} 0" transform="rotate(${f(rot)} ${f(x)} ${f(y)})" stroke="#fff" stroke-opacity="0.6" stroke-width="${(2.4/k).toFixed(2)}" stroke-linecap="round" fill="none"/>`;
 
-  const es = p.earScale;
-  const legRx = p.legW/2, legRy = (p.legH+12)/2, legCy = G - legRy;
-  const hindX = cx - p.bodyRx*0.6, frontX = cx + p.bodyRx*0.6;
-  const hx = cx + p.bodyRx*0.92 + p.headRx*0.35;
-  const hy = cy - p.bodyRy*0.95 - p.headRy*0.55;
-  const tbx = cx - p.bodyRx + 2, tby = cy - p.bodyRy*0.35;   // しっぽの付け根
-  const long = dog.furLength === 'long';
+  // --- 骨組み ---
+  const bodyY = G - p.legLen - p.bodyR + 4;
+  const rear  = {x:70,             y:bodyY + p.lean*0.4};
+  const front = {x:70 + p.bodyLen, y:bodyY - p.lean};
+  const legTip = (root, dx) => ({x:root.x + dx, y:G - p.legR});
+  const hRoot = {x:rear.x  + p.bodyR*0.1, y:rear.y  + p.bodyR*0.3};
+  const fRoot = {x:front.x - p.bodyR*0.1, y:front.y + p.bodyR*0.3};
+  const off = -p.legR*0.95;                                   // 奥の足は後ろ側へずらす（参考画像の二重の足）
+  const N0 = {x:front.x - p.bodyR*0.15, y:front.y - p.bodyR*0.45};
+  const na = rad(p.neckAng);
+  const N1 = {x:N0.x + Math.sin(na)*p.neckLen, y:N0.y - Math.cos(na)*p.neckLen};
+  const H  = {x:N1.x + p.headRx*0.15, y:N1.y - p.headRy*0.35};
+  const md = rad(p.muzzleDrop);
+  const M0 = {x:H.x + p.headRx*0.2, y:H.y + p.headRy*0.3};
+  const M1 = {x:M0.x + Math.cos(md)*p.muzzleLen, y:M0.y + Math.sin(md)*p.muzzleLen};
+  const ta = rad(p.tailAng);
+  const T0 = {x:rear.x + p.bodyR*0.05, y:rear.y - p.bodyR*0.55};
+  const T1 = {x:T0.x - Math.sin(ta)*p.tailLen, y:T0.y - Math.cos(ta)*p.tailLen};
+  let tailEnd = T1, tailDir = {x:-Math.sin(ta), y:-Math.cos(ta)}, T2 = null;
+  if(p.tailCurl){
+    const ca = ta - rad(p.tailCurl);
+    tailDir = {x:-Math.sin(ca), y:-Math.cos(ca)};
+    T2 = {x:T1.x + tailDir.x*p.tailLen*0.6, y:T1.y + tailDir.y*p.tailLen*0.6};
+    tailEnd = T2;
+  }
+  const floppy = dog.earType === 'floppy';
+  const E  = floppy ? {x:H.x - p.headRx*0.5,  y:H.y + p.earLen*0.12}
+                    : {x:H.x - p.headRx*0.15, y:H.y - p.headRy - p.earLen*0.28};
+  const earRx = floppy ? p.earR : p.earR*0.75;
 
   const parts = [];
-  parts.push(`<ellipse cx="${cx+10}" cy="${G}" rx="${p.bodyRx+34}" ry="7" fill="#2B2621" opacity="0.09"/>`);
-  // 奥の足
-  parts.push(bal(hindX+8,  legCy, legRx, legRy, 0, back));
-  parts.push(bal(frontX+8, legCy, legRx, legRy, 0, back));
-  // しっぽ
-  let tipX, tipY;
-  if(p.tail === 'curl'){
-    const r = 7*p.tailLen, tx = tbx-6, ty = tby-12*p.tailLen;
-    parts.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="${r.toFixed(1)}" fill="none" stroke="${edge}" stroke-width="9"/>`);
-    parts.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="${r.toFixed(1)}" fill="none" stroke="${color}" stroke-width="5.6"/>`);
-    tipX = tx; tipY = ty - r;
-  } else {
-    const len = 11*p.tailLen;
-    parts.push(bal(tbx-6, tby-len*0.8, 4.6, len, -26));
-    tipX = tbx-6-len*0.42; tipY = tby-len*1.7;
-  }
-  parts.push(knot(tbx, tby, 40));
-  // 体
-  parts.push(bal(cx, cy, p.bodyRx, p.bodyRy, 0));
-  // 手前の足（上にねじり目）
-  parts.push(bal(hindX,  legCy, legRx, legRy, 0));
-  parts.push(bal(frontX, legCy, legRx, legRy, 0));
-  parts.push(knot(hindX,  G - p.legH + 2));
-  parts.push(knot(frontX, G - p.legH + 2));
-  // 首 → 奥の耳 → 頭 → 口 → 手前の耳
-  parts.push(bal(cx + p.bodyRx*0.86, cy - p.bodyRy*0.8, 9, p.headRy*0.85, 28));
-  if(dog.earType === 'floppy'){
-    parts.push(bal(hx+4, hy + p.headRy*0.35, 5.8*es, 11.5*es, 10, back));
-  } else {
-    parts.push(bal(hx + p.headRx*0.1, hy - p.headRy*1.0, 4.8*es, 11.5*es, 10, back));
-  }
-  parts.push(bal(hx, hy, p.headRx, p.headRy, 0));
-  const mrx = p.muzzle/2 + 2, mry = p.headRy*0.44, mx = hx + p.headRx*0.78, my = hy + p.headRy*0.32;
-  parts.push(bal(mx, my, mrx, mry, 0));
-  parts.push(`<circle cx="${(mx+mrx*0.82).toFixed(1)}" cy="${(my-mry*0.25).toFixed(1)}" r="2.3" fill="#2B2621"/>`);
-  parts.push(`<circle cx="${(hx+p.headRx*0.3).toFixed(1)}" cy="${(hy-p.headRy*0.18).toFixed(1)}" r="2.1" fill="#2B2621"/>`);
-  if(dog.earType === 'floppy'){
-    parts.push(bal(hx - p.headRx*0.3, hy + p.headRy*0.5, 6.6*es, 13*es, 12));
-    parts.push(knot(hx - p.headRx*0.3, hy - p.headRy*0.1, 20));
-  } else {
-    parts.push(bal(hx - p.headRx*0.3, hy - p.headRy*0.98, 5.4*es, 12.5*es, -8));
-    parts.push(knot(hx - p.headRx*0.3, hy - p.headRy*0.62, 0));
-  }
+  const add = (n, cx, cy, svg) => parts.push({n, cx, cy, svg});
+  const legR1 = p.legR*0.9;
+  // 奥の足 → しっぽ → 奥の耳
+  add('legB1', hRoot.x+off, G-p.legLen/2, tube({x:hRoot.x+off,y:hRoot.y}, legTip({x:hRoot.x+off,y:0}, -p.legSplay), p.legR, legR1, far));
+  add('legB2', fRoot.x+off, G-p.legLen/2, tube({x:fRoot.x+off,y:fRoot.y}, legTip({x:fRoot.x+off,y:0}, p.legSplay),  p.legR, legR1, far));
+  add('tail', T1.x, T1.y,
+    tube(T0, T1, p.tailR, p.tailR*0.9, fill) + (T2 ? tube(T1, T2, p.tailR*0.9, p.tailR*0.8, fill) : '') +
+    tube(tailEnd, {x:tailEnd.x+tailDir.x*5.5, y:tailEnd.y+tailDir.y*5.5}, 2.3, 2.1, fill, 0));
+  add('earB', E.x+earRx*1.5, E.y, floppy ? oval(E.x+earRx*1.5, E.y-2, earRx*0.9, p.earLen/2*0.92, 8, far)
+                                         : oval(E.x+earRx*1.7,  E.y+2, earRx*0.9, p.earLen/2*0.95, 6, far));
+  // 胴 → 手前の足 → 首
+  add('body', (rear.x+front.x)/2, rear.y, tube(rear, front, p.bodyR, p.bodyR*0.96, fill) + gloss(rear.x+p.bodyR*0.6, rear.y-p.bodyR*0.45, Math.min(18,p.bodyLen*0.28)));
+  add('legA1', hRoot.x, G-p.legLen/2, tube(hRoot, legTip(hRoot, -p.legSplay), p.legR, legR1, fill) + gloss(hRoot.x-p.legR*0.35, hRoot.y+p.legR*0.9, Math.min(12,p.legLen*0.5), 90));
+  add('legA2', fRoot.x, G-p.legLen/2, tube(fRoot, legTip(fRoot, p.legSplay),  p.legR, legR1, fill) + gloss(fRoot.x-p.legR*0.35, fRoot.y+p.legR*0.9, Math.min(12,p.legLen*0.5), 90));
+  add('neck', (N0.x+N1.x)/2, (N0.y+N1.y)/2, tube(N0, N1, p.neckR, p.neckR*0.92, fill));
+  // 頭 → 鼻先 → 手前の耳 → 目
+  add('head', H.x, H.y, oval(H.x, H.y, p.headRx, p.headRy, p.neckAng*0.25, fill) + gloss(H.x-p.headRx*0.45, H.y-p.headRy*0.5, 6, 70));
+  add('muzzle', (M0.x+M1.x)/2, (M0.y+M1.y)/2, tube(M0, M1, p.muzzleR, p.muzzleR*0.92, fill));
+  add('ear', E.x, E.y, floppy ? oval(E.x, E.y, p.earR, p.earLen/2, 8, fill) : oval(E.x, E.y, earRx, p.earLen/2, -6, fill));
+  const eye = {x:H.x + p.headRx*0.4, y:H.y - p.headRy*0.1};
+  add('eye', eye.x, eye.y, `<circle cx="${f(eye.x)}" cy="${f(eye.y)}" r="2.1" fill="${ink}"/>`);
   // 長毛：ふわふわの小さな風船（頭のてっぺん・足先・しっぽの先）
   if(long){
-    const pf = (x,y,r)=> bal(x,y,r,r,0);
-    parts.push(pf(hx-1,  hy-p.headRy-4, 6.8), pf(hx+8, hy-p.headRy-1, 5.2), pf(hx-10, hy-p.headRy-1, 5.2));
-    const r = p.legW*0.8+1.5;
-    [hindX, frontX].forEach(x=> parts.push(pf(x, G-r*0.7, r)));
-    parts.push(pf(tipX, tipY, 6.5), pf(tipX-6, tipY+4, 4.8));
+    const puff = (x,y,r)=> oval(x,y,r,r,0,fill);
+    add('puff', H.x, H.y-p.headRy,
+      puff(H.x-1, H.y-p.headRy-3, 7) + puff(H.x+8, H.y-p.headRy, 5.2) + puff(H.x-10, H.y-p.headRy, 5.2) +
+      puff(hRoot.x-p.legSplay, G-p.legR-2, p.legR+2.2) + puff(fRoot.x+p.legSplay, G-p.legR-2, p.legR+2.2) +
+      puff(tailEnd.x+tailDir.x*3, tailEnd.y+tailDir.y*3, 7));
   }
-  return `<svg viewBox="0 0 220 190" xmlns="http://www.w3.org/2000/svg">
-    <g transform="translate(110 ${G}) scale(${(s*BALLOON_FIT).toFixed(3)}) translate(-110 -${G})">${parts.join('')}</g>
-  </svg>`;
+  const dx = 110 - (minX+maxX)/2;
+  return {parts, dx, G, k, w:(maxX-minX)*k, h:(G-minY)*k};
+}
+
+// 風船がふくらむ順番（誕生の演出用）
+const INFLATE_ORDER = ['body','legA1','legA2','legB1','legB2','neck','head','muzzle','ear','earB','eye','tail','puff'];
+
+// 部品のグループ。partStyle(部品, 番号) で部品ごとに個別のCSS変数を渡せる（配合の演出で使う）
+function balloonGroup(b, flip, partStyle){
+  const fl = flip ? 'translate(220 0) scale(-1 1) ' : '';
+  const inner = b.parts.map((pt,i)=>`<g class="pt" data-n="${pt.n}" style="--i:${i};${partStyle?partStyle(pt,i):''}">${pt.svg}</g>`).join('');
+  return `<g transform="${fl}translate(110 ${b.G}) scale(${b.k.toFixed(3)}) translate(-110 -${b.G}) translate(${b.dx.toFixed(1)} 0)">${inner}</g>`;
+}
+function balloonShadow(b){
+  return `<ellipse class="bd-shadow" cx="110" cy="${b.G+3}" rx="${(Math.min(96,b.w*0.5+14)).toFixed(0)}" ry="6" fill="#1F2A6E" opacity="0.14"/>`;
+}
+
+// 寸法線（製品の図面のように、全長と体高を示す）
+function balloonDims(b, m){
+  const x1 = 110 - b.w/2, x2 = 110 + b.w/2, y = b.G + 11, vx = x2 + 12, vt = b.G - b.h;
+  const ln = `stroke="#1F2A6E" stroke-width="1.1" opacity="0.8" fill="none"`;
+  const tx = `font-family="IBM Plex Mono, monospace" font-size="8.6" font-weight="600" fill="#1F2A6E"`;
+  return `<g class="bd-dims">`+
+    `<path d="M${x1.toFixed(1)} ${y-4} v8 M${x2.toFixed(1)} ${y-4} v8 M${x1.toFixed(1)} ${y} H${x2.toFixed(1)}" ${ln}/>`+
+    `<path d="M${(x1+5).toFixed(1)} ${y-2.5} L${x1.toFixed(1)} ${y} L${(x1+5).toFixed(1)} ${y+2.5} M${(x2-5).toFixed(1)} ${y-2.5} L${x2.toFixed(1)} ${y} L${(x2-5).toFixed(1)} ${y+2.5}" ${ln}/>`+
+    `<text x="110" y="${y+11}" text-anchor="middle" ${tx}>全長 ${m.len}cm</text>`+
+    `<path d="M${(vx-4).toFixed(1)} ${b.G.toFixed(1)} h8 M${(vx-4).toFixed(1)} ${vt.toFixed(1)} h8 M${vx.toFixed(1)} ${b.G.toFixed(1)} V${vt.toFixed(1)}" ${ln}/>`+
+    `<path d="M${(vx-2.5).toFixed(1)} ${(vt+5).toFixed(1)} L${vx.toFixed(1)} ${vt.toFixed(1)} L${(vx+2.5).toFixed(1)} ${(vt+5).toFixed(1)} M${(vx-2.5).toFixed(1)} ${(b.G-5).toFixed(1)} L${vx.toFixed(1)} ${b.G.toFixed(1)} L${(vx+2.5).toFixed(1)} ${(b.G-5).toFixed(1)}" ${ln}/>`+
+    `<text x="${(vx+6).toFixed(1)}" y="${((b.G+vt)/2).toFixed(1)}" ${tx} transform="rotate(90 ${(vx+6).toFixed(1)} ${((b.G+vt)/2).toFixed(1)})" text-anchor="middle">体高 ${m.hgt}cm</text></g>`;
+}
+
+/* 犬1匹ぶんのSVG
+   opts.flip  : 左向きにする
+   opts.norm  : 体格にかかわらず枠いっぱいに描く
+   opts.dims  : 寸法線を付ける
+   opts.inflate: 風船がふくらむアニメーション用（誕生の演出）                                  */
+function balloonDogSVG(dog, opts={}){
+  const b = balloonParts(dog, opts);
+  const ps = opts.inflate ? (pt)=>`--o:${Math.max(0,INFLATE_ORDER.indexOf(pt.n))};` : null;
+  const cls = 'bd' + (opts.inflate?' inflate':'') + (opts.cls?' '+opts.cls:'');
+  return `<svg viewBox="0 0 220 190" xmlns="http://www.w3.org/2000/svg" class="${cls}">`+
+    balloonShadow(b) + balloonGroup(b, opts.flip, ps) + (opts.dims ? balloonDims(b, balloonMetrics(dog)) : '') + `</svg>`;
+}
+
+// 商品の「寸法」（見せるための数値。単位は仮にcm）
+function balloonMetrics(dog){
+  const b = balloonParts(dog);
+  return {len: Math.round(b.w*0.36), hgt: Math.round(b.h*0.36)};
 }
 /* ===== BALLOON DOG END ===================================================== */
 
-function dogSVG(dog){ return balloonDogSVG(dog); }
+function dogSVG(dog, opts){ return balloonDogSVG(dog, opts); }
 
 /* ---------- 画面切り替え ---------- */
 function showScreen(id){
+  if(id !== 'screen-crossbreed') cbCancel();   // 配合の演出中に画面が変わったら、演出を止める
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
-  // 「売る／残す」の判断が途中の画面では終了ボタンを押せない。最終画面では非表示。
-  document.body.classList.toggle('ending', id==='screen-ending');
-  document.body.classList.toggle('sel', id==='screen-select'); // 選択画面ではヘッダーの小さい理想像を隠す
-  if(id==='screen-select') requestAnimationFrame(()=>layoutCarousel()); // 表示された後でないと幅が測れない // 最終画面ではヘッダー表示を隠す
+  document.body.classList.toggle('ending', id==='screen-ending');  // 最終画面ではヘッダー表示を隠す
+  document.body.classList.toggle('sel', id==='screen-select');     // 選択画面ではヘッダーの小さい理想像を隠す
   document.body.classList.toggle('op', id==='screen-title' || id==='screen-intro' || id==='screen-about'); // OP画面ではヘッダー全体を隠す
+  if(id==='screen-select') requestAnimationFrame(()=>layoutCarousel()); // 表示された後でないと幅が測れない
+  // 「売る／残す」の判断が途中の画面では終了ボタンを押せない。最終画面では非表示。
   const endBtn = document.getElementById('endBtn');
   endBtn.disabled = (id==='screen-result' || id==='screen-retire');
   endBtn.style.display = (id==='screen-ending') ? 'none' : '';
@@ -299,10 +382,10 @@ function idealAsDog(ideal){
 }
 
 function renderHeader(){
-  document.getElementById('genBadge').textContent = `繁殖 ${roundCount} / ${maxRounds}`;
-  document.getElementById('revenueBadge').textContent = `総収益 ${formatYen(totalRevenue)}`;
-  document.getElementById('trendIconMini').innerHTML = dogSVG(idealAsDog(currentIdeal));
-  document.getElementById('trendText').innerHTML = `今季の理想像：<b>${describeIdeal(currentIdeal)}</b>`;
+  $('genBadge').innerHTML = `<span class="gb-t">繁殖 ${roundCount} / ${maxRounds}</span><span class="gb-bar">${Array.from({length:maxRounds},(_,i)=>`<i class="${i<roundCount?'on':''}"></i>`).join('')}</span>`;
+  $('revenueBadge').innerHTML = `<span class="rv-l">総収益</span><span class="rv-n">${formatYen(totalRevenue)}</span>`;
+  $('trendIconMini').innerHTML = dogSVG(idealAsDog(currentIdeal), {norm:true});
+  $('trendText').innerHTML = `今季の理想像：<b>${describeIdeal(currentIdeal)}</b>`;
 }
 
 /* ---------- 理想像モーダル ---------- */
@@ -339,13 +422,10 @@ let currentPersonLook = null;
 function pickPerson(){ currentPersonLook = PERSON_LOOKS[Math.floor(Math.random()*PERSON_LOOKS.length)]; }
 
 function showIdealModal(){
-  document.getElementById('idealPerson').innerHTML = personSVG(currentPersonLook);
-  document.getElementById('idealModalIcon').innerHTML = dogSVG(idealAsDog(currentIdeal));
-  const earText = currentIdeal.earType==='floppy' ? '垂れ耳' : '立ち耳';
-  const furText = currentIdeal.furLength==='long' ? '長毛' : '短毛';
-  const sizeText = currentIdeal.size < 0.6 ? '小型' : currentIdeal.size < 0.9 ? '中型' : '大型';
-  document.getElementById('idealModalDesc').innerHTML = `耳：<b>${earText}</b>／毛：<b>${furText}</b>／体格：<b>${sizeText}</b>`;
-  document.getElementById('idealModal').classList.add('show');
+  $('idealPerson').innerHTML = personSVG(currentPersonLook);
+  $('idealModalIcon').innerHTML = dogSVG(idealAsDog(currentIdeal), {norm:true});
+  $('idealModalDesc').innerHTML = chipsFor(currentIdeal);
+  $('idealModal').classList.add('show');
 }
 function hideIdealModal(){
   document.getElementById('idealModal').classList.remove('show');
@@ -376,19 +456,47 @@ function showWarning(msg){
 }
 
 /* --- 右上：市場の流行（人＋吹き出し）--- */
-function renderTrendPanel(){
-  $('trendPerson').innerHTML = personSVG(currentPersonLook);
-  $('trendDog').innerHTML = dogSVG(idealAsDog(currentIdeal));
-  $('trendDesc').innerHTML = `<b>${describeIdeal(currentIdeal)}</b>`;
+/* ---------- 商品カタログ風の表示に使う小道具 ---------- */
+function hashStr(s){ let h = 7; for(const ch of String(s)) h = (h*31 + ch.charCodeAt(0))|0; return Math.abs(h); }
+function prodNo(d){ const i = allDogs.indexOf(d); return 'BD-' + String(i>=0 ? i+1 : 0).padStart(4,'0'); }   // 型番
+function barcodeSVG(seed){                                                                                  // 飾りのバーコード
+  let h = hashStr(seed), x = 0, out = '';
+  for(let i=0;i<30;i++){
+    h = (h*1103515245 + 12345) & 0x7fffffff;
+    const w = 1 + (h%3), gap = 1 + ((h>>4)%2);
+    out += `<rect x="${x}" y="0" width="${w}" height="18" fill="currentColor"/>`; x += w + gap;
+  }
+  return `<svg class="barcode" viewBox="0 0 ${x} 18" preserveAspectRatio="none">${out}</svg>`;
+}
+// 等級：犬種標準への近さから決める（表示だけ）。低いものは「規格外」になる
+function gradeOf(standard){
+  if(standard >= 85) return {k:'s', label:'GRADE S', mark:'S'};
+  if(standard >= 70) return {k:'a', label:'GRADE A', mark:'A'};
+  if(standard >= 55) return {k:'b', label:'GRADE B', mark:'B'};
+  if(standard >= 40) return {k:'c', label:'GRADE C', mark:'C'};
+  return {k:'x', label:'規格外', mark:'×'};
+}
+// 市場の要望（理想像）を、仕様の札（チップ）で見せる
+function chipsFor(ideal){
+  const [ear, fur, size] = describeIdeal(ideal).split('・');
+  return `<span class="chip b">${ear}</span><span class="chip b">${fur}</span><span class="chip b">${size}</span>`+
+         `<span class="chip"><i style="background:${popColor(rgbToHex(ideal.color))}"></i>毛色</span>`;
 }
 
-/* --- 右下：親犬の枠 --- */
+function renderTrendPanel(){
+  $('trendPerson').innerHTML = personSVG(currentPersonLook);
+  $('trendDog').innerHTML = dogSVG(idealAsDog(currentIdeal), {norm:true});
+  $('trendDesc').innerHTML = chipsFor(currentIdeal);
+  $('tpNo').textContent = 'No.' + String(roundCount+1).padStart(2,'0');
+}
+
+/* --- 右下：親犬の投入口 --- */
 function renderSlots(){
   const fill = (el, d, sex) => {
     el.className = 'pslot' + (d ? ' filled' : '');
     el.innerHTML = d
-      ? `<button class="x" data-x="${sex}" aria-label="選択を外す">×</button><div class="icon-box">${dogSVG(d)}</div><div class="pn">${d.name}</div><div class="pb">${d.breed}</div>`
-      : `<div class="pe">未選択</div>`;
+      ? `<button class="x" data-x="${sex}" aria-label="選択を外す">×</button><div class="icon-box">${dogSVG(d,{norm:true})}</div><div class="pn">${d.name}</div><div class="pb">${d.breed}</div>`
+      : `<div class="pe"><span class="mono">EMPTY</span>未選択</div>`;
   };
   const male = dogs.find(d=>d.id===selectedMaleId);
   const female = dogs.find(d=>d.id===selectedFemaleId);
@@ -404,43 +512,89 @@ function renderSlots(){
   });
 });
 
-/* --- 左上：大きな犬の情報 --- */
+/* --- 左上：選んだ犬のスペック表（商品カタログ）--- */
 function renderBig(dir){
   const d = carList[carIndex];
-  const info = $('bigInfo'), dogBox = $('bigDog'), btn = $('pickBtn');
-  if(!d){ info.innerHTML=''; dogBox.innerHTML=''; btn.hidden = true; return; }
+  const top = $('bigTop'), info = $('bigInfo'), dogBox = $('bigDog'), btn = $('pickBtn');
+  if(!d){ top.innerHTML=''; info.innerHTML=''; dogBox.innerHTML=''; btn.hidden = true; return; }
   btn.hidden = false;
-  const ev = computeEvaluation(d, currentIdeal);
+  const ev = computeEvaluation(d, currentIdeal), gr = gradeOf(ev.standard);
   const exh = isExhausted(d), picked = isPicked(d);
+  top.innerHTML = `<span class="pno">NO. ${prodNo(d)}</span><span class="grade g-${gr.k}">${gr.label}</span>`;
   info.innerHTML = `
     <div class="big-name">${d.name}<span class="sx ${d.sex}">${d.sex==='M'?'♂':'♀'}</span></div>
-    <div class="big-lines">
-      <div><span>犬種</span>${d.breed}</div>
-      <div><span>性格</span>${(d.temperament||[]).join('・') || '—'}</div>
-      <div><span>コート</span>${d.furLength==='long'?'長毛':'短毛'}</div>
-      <div><span>年齢</span>${ageOf(d)}歳</div>
-    </div>
-    <div class="big-sub">人気 <span class="stars">${starString(ev.popularity)}</span>　犬種標準 ${ev.standard}%${
-      d.sex==='F' ? `<br>${exh ? '生涯出産回数に達しています' : '繁殖 '+d.breedingCount+' / '+FEMALE_BREEDING_LIMIT}` : ''}</div>`;
-  dogBox.innerHTML = `<div class="bd-inner">${dogSVG(d)}</div>`;
+    <dl class="spec">
+      <div><dt>犬種</dt><dd>${d.breed}</dd></div>
+      <div><dt>性格</dt><dd>${(d.temperament||[]).join('・') || '—'}</dd></div>
+      <div><dt>コート</dt><dd>${d.furLength==='long'?'長毛':'短毛'}</dd></div>
+      <div><dt>年齢</dt><dd>${ageOf(d)}歳</dd></div>
+      <div><dt>人気</dt><dd class="stars">${starString(ev.popularity)}</dd></div>
+      <div><dt>犬種標準</dt><dd><span class="gauge"><i style="width:${ev.standard}%"></i></span>${ev.standard}%</dd></div>
+      ${d.sex==='F' ? `<div><dt>繁殖</dt><dd>${exh ? '上限到達' : d.breedingCount+' / '+FEMALE_BREEDING_LIMIT}</dd></div>` : ''}
+    </dl>
+    <div class="barcode-row">${barcodeSVG(d.id)}<span class="mono">${prodNo(d)}</span></div>`;
+  dogBox.innerHTML = dogSVG(d, {norm:true, dims:true});
   btn.disabled = exh && !picked;
   btn.classList.toggle('picked', picked);
-  btn.textContent = exh ? '繁殖できません' : picked ? '選択を外す' : 'この犬を親にする';
-  if(dir){ // 切り替わりの動き（スワイプの向きに合わせて滑り込む）
+  btn.textContent = exh ? '繁殖できません' : picked ? '投入を取り消す' : 'ラインに投入';
+  if(dir){ // 切り替わりの動き（スワイプの向きに合わせて、はずむように滑り込む）
     const cls = dir>0 ? 'swapL' : 'swapR';
-    [info, dogBox.firstElementChild].forEach(el=>{ el.classList.remove('swapL','swapR'); void el.offsetWidth; el.classList.add(cls); });
+    [info, dogBox].forEach(el=>{
+      el.classList.remove('swapL','swapR'); void el.offsetWidth; el.classList.add(cls);
+      el.addEventListener('animationend', ev=>{ if(ev.target===el) el.classList.remove(cls); }, {once:true});
+    });
   }
+}
+
+/* --- 「ラインに投入」：印が押され、犬が投入口へ飛んでいく --- */
+function pickFx(d){
+  const stage = $('bigDog').parentElement;
+  const st = document.createElement('div'); st.className = 'stamp-pop'; st.textContent = '選定'; $('bigCard').appendChild(st);
+  const bu = document.createElement('div'); bu.className = 'burst'; stage.appendChild(bu);
+  setTimeout(()=>{ st.remove(); bu.remove(); }, 900);
+  flyToSlot(d);
+}
+function flyToSlot(d){
+  const src = $('bigDog').querySelector('svg');
+  const slot = $(d.sex==='M' ? 'slotM' : 'slotF');
+  const target = slot.querySelector('.icon-box');
+  if(!src || !target) return;
+  slot.classList.add('incoming');
+  const a = src.getBoundingClientRect(), b = target.getBoundingClientRect();
+  const clone = document.createElement('div');
+  clone.className = 'fly';
+  clone.style.cssText = `left:${a.left}px;top:${a.top}px;width:${a.width}px;height:${a.height}px`;
+  clone.innerHTML = dogSVG(d, {norm:true});
+  document.body.appendChild(clone);
+  const dx = (b.left+b.width/2) - (a.left+a.width/2), dy = (b.top+b.height/2) - (a.top+a.height/2);
+  const sc = Math.min(b.width/a.width, b.height/a.height);
+  let finished = false;
+  const done = ()=>{
+    if(finished) return; finished = true;
+    clone.remove(); slot.classList.remove('incoming'); slot.classList.add('landed');
+    setTimeout(()=>slot.classList.remove('landed'), 500);
+  };
+  const anim = clone.animate([
+    {transform:'translate(0,0) scale(1) rotate(0deg)', offset:0},
+    {transform:`translate(${dx*0.45}px,${dy*0.45-80}px) scale(${(1+sc)/2}) rotate(-9deg)`, offset:0.5},
+    {transform:`translate(${dx}px,${dy}px) scale(${sc}) rotate(0deg)`, offset:1}
+  ], {duration:560, easing:'cubic-bezier(.45,.05,.4,1)', fill:'forwards'});
+  anim.onfinish = done; anim.oncancel = done;
+  setTimeout(done, 900);   // 保険
 }
 
 $('pickBtn').addEventListener('click', ()=>{
   const d = carList[carIndex]; if(!d) return;
+  let picking = false;
   if(isPicked(d)){
     if(d.sex==='M') selectedMaleId = null; else selectedFemaleId = null;
   } else {
     if(isExhausted(d)){ showWarning(`${d.name}は生涯出産回数の上限に達しており、選択できません。`); return; }
     if(d.sex==='M') selectedMaleId = d.id; else selectedFemaleId = d.id;
+    picking = true;
   }
   afterPickChange();
+  if(picking) pickFx(d);
 });
 function afterPickChange(){
   renderSlots();
@@ -458,7 +612,8 @@ function renderCarousel(){
   $('carTrack').innerHTML = carList.map((d,i)=>`
     <div class="car-card${isPicked(d)?' sel':''}${isExhausted(d)?' exh':''}" data-i="${i}">
       <span class="cs ${d.sex}">${d.sex==='M'?'♂':'♀'}</span>
-      <div class="icon-box">${dogSVG(d)}</div>
+      <span class="cno">${String(allDogs.indexOf(d)+1).padStart(2,'0')}</span>
+      <div class="icon-box">${dogSVG(d,{norm:true})}</div>
       <div class="cn">${d.name}</div>
     </div>`).join('');
   layoutCarousel();
@@ -561,17 +716,79 @@ document.getElementById('nextBtn').addEventListener('click', ()=>{
   showScreen('screen-crossbreed');
 });
 
-/* ---------- CROSSBREED 画面 ---------- */
-function renderCrossbreedScreen(){
-  const male = dogs.find(d=>d.id===selectedMaleId);
-  const female = dogs.find(d=>d.id===selectedFemaleId);
-  document.getElementById('cbMaleIcon').innerHTML = dogSVG(male);
-  document.getElementById('cbFemaleIcon').innerHTML = dogSVG(female);
-  document.getElementById('cbMaleLabel').textContent = `♂ ${male.name}（${male.breed}）`;
-  document.getElementById('cbFemaleLabel').textContent = `♀ ${female.name}（${female.breed}）`;
+/* ---------- CROSSBREED 画面（配合ライン）----------
+   「開始する」を押すと、親の風船が部品ごとにバラバラになって配合機へ吸い込まれ、
+   機械の中でねじられ、完成したらフラッシュとともに誕生の画面へ進む。
+   ※ 繁殖の計算そのものは、これまでと同じ処理（押した瞬間に済ませている）。 */
+let cbTimers = [], cbRunning = false, cbPctTimer = null;
+function cbCancel(){
+  cbTimers.forEach(clearTimeout); cbTimers = [];
+  clearInterval(cbPctTimer); cbPctTimer = null; cbRunning = false;
+  const sb = document.getElementById('startBreedBtn'), sk = document.getElementById('cbSkip');
+  if(sb) sb.hidden = false;
+  if(sk) sk.hidden = true;
 }
 
-document.getElementById('startBreedBtn').addEventListener('click', ()=>{
+function renderCrossbreedScreen(){
+  cbCancel();
+  const male = dogs.find(d=>d.id===selectedMaleId);
+  const female = dogs.find(d=>d.id===selectedFemaleId);
+  const sc = 1.42, W = 900;
+  const T1 = {x:8, y:74}, T2 = {x:W-8-220*sc, y:74}, mc = {x:450, y:206};   // 左の親・右の親・機械の窓の中心
+  const bm = balloonParts(male, {norm:true}), bf = balloonParts(female, {norm:true});
+  // 部品ごとに「機械の窓まで、どれだけ動くか」を計算して、CSS変数で渡す
+  const ps = (b, T, flip) => (pt, i) => {
+    const lx = 110 + b.k*(pt.cx + b.dx - 110), ly = b.G + b.k*(pt.cy - b.G);
+    const X = T.x + sc*(flip ? 220 - lx : lx), Y = T.y + sc*ly, f = sc*b.k;
+    const dx = (mc.x - X)/f * (flip ? -1 : 1), dy = (mc.y - Y)/f;
+    const rot = (i%2 ? 1 : -1) * (120 + (i*53)%200);
+    return `--dx:${dx.toFixed(1)}px;--dy:${dy.toFixed(1)}px;--r:${rot}deg;--d:${(i*48)%460};`;
+  };
+  const parent = (b, T, flip) =>
+    `<g class="cb-parent" transform="translate(${T.x} ${T.y}) scale(${sc})"><g class="cb-idle cbp">${balloonShadow(b)}${balloonGroup(b, flip, ps(b, T, flip))}</g></g>`;
+  const cA = popColor(male.color), cB = popColor(female.color), cM = mixHex(cA, cB, 0.5);
+  const label = (x, sex, d) => `<text x="${x}" y="376" text-anchor="middle" font-size="17" font-weight="900" fill="#1F2A6E">${sex} ${d.name}</text>`+
+                              `<text x="${x}" y="393" text-anchor="middle" font-size="11" font-family="IBM Plex Mono, monospace" fill="#4A5593">${d.breed}</text>`;
+  const stage = document.getElementById('cbStage');
+  stage.className = 'cb-stage';
+  stage.innerHTML = `
+  <svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+    <defs><pattern id="hz" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="8" height="16" fill="#FFD36A"/><rect x="8" width="8" height="16" fill="#1F2A6E"/></pattern></defs>
+    <rect x="0" y="344" width="900" height="10" fill="#1F2A6E"/><rect x="0" y="354" width="900" height="8" fill="url(#hz)"/>
+    <path class="cb-pipe" d="M322 206 H372 M528 206 H578" stroke="#1F2A6E" stroke-width="7" stroke-dasharray="10 10" fill="none"/>
+    ${parent(bm, T1, false)}${parent(bf, T2, true)}
+    ${label(T1.x+110*sc, '♂', male)}${label(T2.x+110*sc, '♀', female)}
+    <g class="cb-machine">
+      <rect x="376" y="100" width="156" height="234" rx="8" fill="#1F2A6E"/>
+      <rect x="372" y="96" width="156" height="234" rx="8" fill="#F3F6FB" stroke="#1F2A6E" stroke-width="4"/>
+      <rect x="372" y="96" width="156" height="28" fill="#FFD36A" stroke="#1F2A6E" stroke-width="4"/>
+      <text x="456" y="115" text-anchor="middle" font-size="12" font-weight="600" font-family="IBM Plex Mono, monospace" fill="#1F2A6E">MIXER M-07</text>
+      <circle class="cb-lamp" cx="388" cy="110" r="5.5" fill="#648EDE" stroke="#1F2A6E" stroke-width="2"/>
+      <circle cx="450" cy="206" r="54" fill="#D4E1FA" stroke="#1F2A6E" stroke-width="4"/>
+      <g class="mixwrap"><g transform="translate(450 206)"><g class="mix">
+        <rect x="-27" y="-7" width="54" height="14" rx="7" fill="${cA}" stroke="#1F2A6E" stroke-width="3"/>
+        <rect x="-27" y="-7" width="54" height="14" rx="7" fill="${cB}" stroke="#1F2A6E" stroke-width="3" transform="rotate(60)"/>
+        <rect x="-27" y="-7" width="54" height="14" rx="7" fill="${cM}" stroke="#1F2A6E" stroke-width="3" transform="rotate(120)"/>
+      </g></g></g>
+      <circle cx="450" cy="206" r="54" fill="none" stroke="#1F2A6E" stroke-width="4"/>
+      <rect x="398" y="276" width="104" height="14" fill="#E3EAF5" stroke="#1F2A6E" stroke-width="3"/>
+      <rect class="cb-gauge-fill" x="398" y="276" width="0" height="14" fill="#FFD36A" stroke="#1F2A6E" stroke-width="0"/>
+      <rect x="398" y="276" width="104" height="14" fill="none" stroke="#1F2A6E" stroke-width="3"/>
+      <text id="cbPct" x="450" y="314" text-anchor="middle" font-size="15" font-weight="600" font-family="IBM Plex Mono, monospace" fill="#1F2A6E">0%</text>
+      <rect x="360" y="330" width="180" height="14" fill="#1F2A6E"/>
+    </g>
+  </svg><div class="cb-flash" id="cbFlash"></div>`;
+  document.getElementById('cbSkip').hidden = true;
+  document.getElementById('startBreedBtn').hidden = false;
+}
+
+function runCrossbreed(){
+  if(cbRunning) return;
+  cbRunning = true;
+  document.getElementById('startBreedBtn').hidden = true;
+  document.getElementById('cbSkip').hidden = false;
+  document.getElementById('endBtn').disabled = true;
+  // --- 繁殖の計算（これまでと同じ処理）---
   const male = dogs.find(d=>d.id===selectedMaleId);
   const female = dogs.find(d=>d.id===selectedFemaleId);
   lastChild = breed(male, female);
@@ -586,9 +803,19 @@ document.getElementById('startBreedBtn').addEventListener('click', ()=>{
   // 4回目以降は自動的に選択不可になる（FEMALE_HARD_LIMITで判定）ため、
   // このイベントを再度表示する必要はない。
   retirePending = (female.breedingCount === FEMALE_BREEDING_LIMIT) ? female : null;
-  renderResultScreen();
-  showScreen('screen-result');
-});
+  renderResultScreen();   // 誕生の画面の中身は先に用意しておく（画面が表示された時点で演出が始まる）
+  // --- 演出 ---
+  document.getElementById('cbStage').classList.add('run');
+  cbTimers.push(setTimeout(()=>{
+    let p = 0;
+    cbPctTimer = setInterval(()=>{ p = Math.min(100, p+4); const el = document.getElementById('cbPct'); if(el) el.textContent = p+'%'; if(p>=100) clearInterval(cbPctTimer); }, 55);
+  }, 1050));
+  cbTimers.push(setTimeout(()=>{ const f = document.getElementById('cbFlash'); if(f) f.classList.add('go'); }, 2480));
+  cbTimers.push(setTimeout(finishCrossbreed, 2800));
+}
+function finishCrossbreed(){ if(!cbRunning) return; showScreen('screen-result'); }
+document.getElementById('startBreedBtn').addEventListener('click', runCrossbreed);
+document.getElementById('cbSkip').addEventListener('click', finishCrossbreed);
 
 /* ---------- 繁殖ロジック ----------
    親の特徴＋ランダム性で子犬の見た目を決定する。
@@ -604,17 +831,21 @@ function breed(parentA, parentB){
   const rand = Math.random;
   const t = rand();
   let colorRgb = mix(hexToRgb(parentA.color), hexToRgb(parentB.color), t);
+  let colorMut = false;
   if(rand()<0.1){
     // 突然変異は明るさだけを変える（色相は変えない）。
     // 以前は赤・緑・青を別々に動かしていたため、不自然な色の子犬が生まれていた
+    colorMut = true;
     const factor = 0.75 + rand()*0.5; // 0.75〜1.25倍（比率が保たれるので色相は変わらない）
     colorRgb = colorRgb.map(c=>Math.min(255, c*factor));
   }
   const color = rgbToHex(colorRgb);
-  let earType = rand()<0.5 ? parentA.earType : parentB.earType;
-  if(rand()<0.1) earType = earType==='floppy'?'pointy':'floppy';
-  let furLength = rand()<0.5 ? parentA.furLength : parentB.furLength;
-  if(rand()<0.1) furLength = furLength==='short'?'long':'short';
+  const earFromA = rand()<0.5;
+  let earType = earFromA ? parentA.earType : parentB.earType, earMut = false;
+  if(rand()<0.1){ earMut = true; earType = earType==='floppy'?'pointy':'floppy'; }
+  const furFromA = rand()<0.5;
+  let furLength = furFromA ? parentA.furLength : parentB.furLength, furMut = false;
+  if(rand()<0.1){ furMut = true; furLength = furLength==='short'?'long':'short'; }
   let size = (parentA.size+parentB.size)/2 + (rand()-0.5)*0.15;
   size = Math.max(0.4, Math.min(1.1, size));
   const sex = rand()<0.5 ? 'M':'F';
@@ -623,23 +854,60 @@ function breed(parentA, parentB){
   const temperament = [...new Set([pick(parentA.temperament), pick(parentB.temperament)].filter(Boolean))];
   childCounter++;
   const breedLabel = (parentA.breed===parentB.breed) ? parentA.breed : `ミックス（${parentA.breed} × ${parentB.breed}）`;
-  return { id:'child'+childCounter, name:'子犬 #'+childCounter, breed:breedLabel, sex, color, earType, furLength, size, breedingCount:0, temperament, age:BASE_AGE, shape: blendShape(shapeOf(parentA), shapeOf(parentB)) };
+  return { id:'child'+childCounter, name:'子犬 #'+childCounter, breed:breedLabel, sex, color, earType, furLength, size, breedingCount:0, temperament, age:BASE_AGE,
+    shape: blendShape(shapeOf(parentA), shapeOf(parentB)),
+    // 誰から何を受け継いだか（誕生の画面で見せるための記録。A=父、B=母）
+    inherit: { t, colorMut, earFrom: earFromA?'A':'B', earMut, furFrom: furFromA?'A':'B', furMut, sizeA: parentA.size, sizeB: parentB.size } };
 }
 
-/* ---------- RESULT 画面 ---------- */
+/* ---------- RESULT 画面（出荷検品：子犬の誕生）----------
+   ポンプで風船が部品ごとにふくらみ、ぽんとはねて、値札と検品印がつく。
+   左のスペック表には「誰から何を受け継いだか」を出す。                     */
+const PUMP_SVG = `<svg viewBox="0 0 100 170" xmlns="http://www.w3.org/2000/svg">
+  <path d="M72 120 C104 120 118 96 150 98" fill="none" stroke="#1F2A6E" stroke-width="9" stroke-linecap="round"/>
+  <path d="M72 120 C104 120 118 96 150 98" fill="none" stroke="#FFD36A" stroke-width="4" stroke-linecap="round"/>
+  <g class="handle"><rect x="46" y="6" width="8" height="70" fill="#1F2A6E"/><rect x="20" y="2" width="60" height="13" rx="6" fill="#FFD36A" stroke="#1F2A6E" stroke-width="3"/></g>
+  <g class="pump-body"><rect x="30" y="64" width="40" height="84" fill="#F3F6FB" stroke="#1F2A6E" stroke-width="4"/><rect x="30" y="104" width="40" height="24" fill="#648EDE" stroke="#1F2A6E" stroke-width="4"/></g>
+  <rect x="12" y="148" width="76" height="14" fill="#1F2A6E"/></svg>`;
+
 function renderResultScreen(){
-  const ev = computeEvaluation(lastChild, currentIdeal);
-  document.getElementById('resultTitle').textContent = `${lastChild.name} が生まれた`;
-  document.getElementById('pupIcon').innerHTML = dogSVG(lastChild);
-  document.getElementById('infoPanel').innerHTML = `
-    <div>犬種：${lastChild.breed}</div>
-    <div>性別：${lastChild.sex==='M'?'♂ 男の子':'♀ 女の子'}</div>
-    <div>毛の長さ：${lastChild.furLength==='long'?'長毛':'短毛'}</div>
-    <div>耳：${lastChild.earType==='floppy'?'垂れ耳':'立ち耳'}</div>
-    <div>犬種標準：${ev.standard}%</div>
-    <div>売値：¥${ev.price.toLocaleString()}</div>
-    <div class="demand">需要 ${starString(ev.popularity)}</div>
-  `;
+  const c = lastChild, ev = computeEvaluation(c, currentIdeal), gr = gradeOf(ev.standard), inh = c.inherit || {};
+  const p = lastParents || {};
+  const colA = p.male ? popColor(p.male.color) : '#cccccc', colB = p.female ? popColor(p.female.color) : '#cccccc';
+  const t = inh.t ?? 0.5;
+  const chip = (from, mut) => mut ? '<span class="chip x">突然変異</span>' : from==='A' ? '<span class="chip b">父より</span>' : '<span class="chip p">母より</span>';
+  let r = 0; const R = () => `style="--r:${r++}"`;   // 表示がひとつずつ出てくる順番
+  $('resultTitle').textContent = `${c.name} が生まれた`;
+  $('infoPanel').innerHTML = `
+    <div class="rs-head"><span class="pno">NO. ${prodNo(c)}</span><span class="grade g-${gr.k}">${gr.label}</span></div>
+    <div class="rs-name">${c.name}<span class="sx ${c.sex}">${c.sex==='M'?'♂':'♀'}</span></div>
+    <div class="rs-parents">${p.male?'♂ '+p.male.name:''} × ${p.female?'♀ '+p.female.name:''}　／　${c.breed}</div>
+    <div class="rs-sub">INHERITANCE ／ 受け継いだ特徴</div>
+    <table class="inh">
+      <tr ${R()}><th>毛色</th><td><span class="sw" style="background:${colA}"></span><span class="mixbar"><i style="width:${((1-t)*100).toFixed(0)}%;background:${colA}"></i><i style="width:${(t*100).toFixed(0)}%;background:${colB}"></i></span><span class="sw" style="background:${colB}"></span> → <span class="sw" style="background:${popColor(c.color)}"></span> ${inh.colorMut ? '<span class="chip x">突然変異</span>' : ''}</td></tr>
+      <tr ${R()}><th>耳</th><td>${chip(inh.earFrom, inh.earMut)} ${c.earType==='floppy'?'垂れ耳':'立ち耳'}</td></tr>
+      <tr ${R()}><th>コート</th><td>${chip(inh.furFrom, inh.furMut)} ${c.furLength==='long'?'長毛':'短毛'}</td></tr>
+      <tr ${R()}><th>体格</th><td>${(inh.sizeA ?? 0).toFixed(2)} × ${(inh.sizeB ?? 0).toFixed(2)} → <b>${c.size.toFixed(2)}</b></td></tr>
+      <tr ${R()}><th>性格</th><td>${(c.temperament||[]).join('・') || '—'}</td></tr>
+    </table>
+    <div class="rs-sub">EVALUATION ／ 評価</div>
+    <dl class="spec">
+      <div ${R()}><dt>犬種標準</dt><dd><span class="gauge"><i style="width:${ev.standard}%"></i></span>${ev.standard}%</dd></div>
+      <div ${R()}><dt>需要</dt><dd class="stars">${starString(ev.popularity)}</dd></div>
+      <div ${R()}><dt>想定価格</dt><dd class="mono">${formatYen(ev.price)}</dd></div>
+    </dl>`;
+  $('pupIcon').innerHTML = dogSVG(c, {norm:true, inflate:true});
+  $('pump').innerHTML = PUMP_SVG;
+  $('resTag').innerHTML = `<div class="tag-card"><div class="t-l">PRICE</div><div class="t-p">${formatYen(ev.price)}</div><div class="t-s">標準 ${ev.standard}%</div></div>`;
+  const st = $('resStamp');
+  st.className = 'res-stamp' + (gr.k==='x' ? ' x' : '');
+  st.innerHTML = gr.k==='x' ? '規格外<small>NON-STANDARD</small>' : `検品済 ${gr.mark}<small>INSPECTED</small>`;
+  // 紙吹雪（ポップな配色の小さな風船と紙片）
+  const cols = ['#648EDE','#FFD36A','#E8618C','#1F2A6E','#FFFFFF'];
+  $('confetti').innerHTML = Array.from({length:36}, (_,i)=>{
+    const a = -Math.PI*(0.08 + Math.random()*0.84), dist = 130 + Math.random()*210;
+    return `<i class="${i%3===0?'o':''}" style="--x:${(Math.cos(a)*dist).toFixed(0)}px;--y:${(Math.sin(a)*dist - 30).toFixed(0)}px;--r:${(Math.random()*540-270).toFixed(0)}deg;--c:${cols[i%cols.length]};--dl:${(Math.random()*180)|0}"></i>`;
+  }).join('');
   // 売り方ごとの受取額を計算してボタンに表示する
   lastOffers = {
     shop: roundYen(ev.price * SHOP_RATE),
@@ -673,7 +941,7 @@ document.getElementById('selfSellBtn').addEventListener('click', ()=> afterResul
 /* ---------- RETIRE 画面 ---------- */
 function renderRetireScreen(){
   const f = retirePending;
-  document.getElementById('retireIcon').innerHTML = dogSVG(f);
+  document.getElementById('retireIcon').innerHTML = dogSVG(f, {norm:true});
   document.getElementById('retireLabel').textContent = `♀ ${f.name}（${f.breed}） ${BASE_AGE+f.breedingCount}歳`;
   retireSellAmount = roundYen(computeEvaluation(f, currentIdeal).price * RETIRED_SELL_RATE);
   document.getElementById('retireAdoptBtn').textContent = '里親に出す（無償）';
@@ -795,7 +1063,8 @@ function showEnding(){
   `;
   document.getElementById('ledgerList').innerHTML = rows.map(({d, st})=>`
     <div class="ledger-row">
-      <div class="ledger-icon">${dogSVG(d)}</div>
+      <div class="ledger-icon">${dogSVG(d,{norm:true})}</div>
+      <div class="ledger-no">${prodNo(d)}</div>
       <div class="ledger-name">${d.name}（${d.breed}）<span>${d.sex==='M'?'♂':'♀'}・${d.round ? d.round+'回目の繁殖' : '初期'}</span></div>
       <div class="ledger-tag ${st.key}">${st.label}</div>
     </div>
@@ -806,8 +1075,11 @@ document.getElementById('restartBtn').addEventListener('click', ()=> location.re
 
 /* ---------- OP（タイトル → 説明 → ゲーム開始）---------- */
 function renderTitleDogs(){
-  const picks = ['ハル','コウ','ミト','タロ','ユキ'].map(n=>dogs.find(d=>d.name===n)).filter(Boolean);
-  document.getElementById('opDogs').innerHTML = picks.map(d=>`<div class="op-dog">${dogSVG(d)}</div>`).join('');
+  const seen = new Set(), picks = [];
+  dogs.forEach(d=>{ if(!seen.has(d.breed)){ seen.add(d.breed); picks.push(d); } });   // 犬種ごとに1匹ずつ
+  const item = d => `<div class="belt-item"><div class="bi-no mono">NO. ${prodNo(d)}</div>${dogSVG(d,{norm:true})}<div class="bi-name">${d.breed}</div></div>`;
+  const html = picks.map(item).join('');
+  document.getElementById('opDogs').innerHTML = html + html;   // 切れ目なく流れるように2回ぶん並べる
 }
 /* ---------- 作品について（キャプション＋作者の意図）----------
    教授への見せ方を比べるため、URLの末尾（#の後）で表示案を切り替える。
